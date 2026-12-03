@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { MediaProvider, useMedia, MediaImage, MediaEditor, legacyPhoto, usePreview, validatePhoto } from "./mediaClient";
 import { STORAGE_KEYS, DATA_MODE, readData, writeData, createAnalyticsEvent, sendAnalyticsEvent, flushAnalyticsQueue } from "./dataClient";
 const colors=["#7C3AED","#059669","#DC2626","#D97706","#2563EB","#DB2777","#0891B2"];
 const colFor=s=>colors[Math.abs([...String(s||"x")].reduce((a,c)=>a+c.charCodeAt(0),0))%colors.length];
@@ -277,6 +278,7 @@ const DEFAULT_COMMUNITY_ACTIVITIES=[
 ];
 
 function LightChallengeCard({c,i,onOpen}){
+  const media=useMedia();
   const isDaily=c.title==="Движение каждый день";
   const fallbackPhoto=
     c.title==="Километры лета"?MVP_ICE:
@@ -285,13 +287,13 @@ function LightChallengeCard({c,i,onOpen}){
     c.type==="run"?MVP_SPLASH:
     c.type==="bike"?LIGHT_CYCLE:
     c.type==="swim"?MVP_SPLASH:null;
-  const photo=c.attachmentData&&String(c.attachmentType||"").startsWith("image/")?c.attachmentData:(isDaily?null:fallbackPhoto);
+  const photo=media.resolve("challenge:"+c.id,legacyPhoto(c),isDaily?"":fallbackPhoto||"");
   const soon=c.status!=="active";
   return(
     <article className="light-challenge-card" onClick={onOpen} style={{borderRadius:28,overflow:"hidden",background:"#fff",border:"1px solid #E9E1EF",minHeight:470,cursor:"pointer",boxShadow:"0 8px 24px rgba(50,25,80,.04)"}}>
       <div className="light-challenge-media" style={{height:290,position:"relative",background:photo?"#DDEBF0":"#E9FF1F",overflow:"hidden"}}>
         {photo
-          ? <img src={photo} alt={c.title||"Спортивный челлендж"} onError={e=>{e.currentTarget.style.display="none";}} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>
+          ? <MediaImage slot={"challenge:"+c.id} legacy={legacyPhoto(c)} fallback={isDaily?"":fallbackPhoto||""} alt={c.title||"Спортивный челлендж"} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>
           : <div style={{height:"100%",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,color:"#10052F"}}><div style={{fontSize:118,lineHeight:.8}}>15<span style={{fontSize:21,display:"inline-block",lineHeight:1.05}}> МИНУТ<br/> В ДЕНЬ</span></div></div>}
         <span style={{position:"absolute",top:18,left:18,background:soon?"#E9FF1F":"#8D27EE",color:soon?"#10052F":"#fff",borderRadius:20,padding:"8px 14px",fontSize:12,fontWeight:800}}>{soon?"Скоро":"Идёт сейчас"}</span>
         <span style={{position:"absolute",top:18,right:18,background:"#fff",borderRadius:20,padding:"8px 14px",fontSize:12,fontWeight:800}}>{c.daysLeft?((soon?"через ":"ещё ")+c.daysLeft+" дн."):(i===2?"15 минут":"сезон")}</span>
@@ -313,17 +315,10 @@ function LightChallengeCard({c,i,onOpen}){
 function LightHome({setPage,challenges=CHALLENGES,news=INIT_NEWS,signedIn=false,isAdmin=false,onLogin}){
   const [challengeFilter,setChallengeFilter]=useState("all");
   const participate=()=>setPage("challenges");
-  const challengeData=[
-    {...CHALLENGES[0],title:"Шаг за шагом",desc:"Общая цель: 70 000 шагов",daysLeft:14},
-    {...CHALLENGES[1],title:"Километры лета",desc:"Бег, плавание и движение",daysLeft:30},
-    {...CHALLENGES[3],title:"Движение каждый день",desc:"15 минут активности ежедневно",daysLeft:44}
-  ];
-  const filtered=challengeData.filter(c=>challengeFilter==="all"||(challengeFilter==="active"?c.status==="active":c.status!=="active"));
-  const homeNews=[
-    {type:"ИСТОРИЯ",title:"Как спорт помогает решать сложные задачи",text:"Коллеги рассказывают, почему короткая тренировка иногда полезнее ещё одной встречи.",mode:"split"},
-    {type:"РЕЗУЛЬТАТЫ",date:"20 мая 2026",title:"Команда продукта первой прошла 500 км",mode:"white"},
-    {type:"АНОНС",date:"18 мая 2026",title:"Открываем регистрацию на летний заплыв",mode:"purple"}
-  ];
+  const media=useMedia();
+  const challengeData=challenges.filter(c=>c.status!=="completed"&&!c.archived);
+  const filtered=challengeData.filter(c=>challengeFilter==="all"||(challengeFilter==="active"?c.status==="active":c.status!=="active")).slice(0,3);
+  const homeNews=news.filter(n=>!n.archived).slice(0,3).map((n,i)=>({...n,type:String(n.cat||"Новость").toUpperCase(),mode:["split","white","purple"][i]}));
   const rewards=[
     {n:"01",icon:"trophy",title:"Лидер сезона",text:"Сертификат 5 000 ₽ и фирменный мерч",bg:"#11052F",fg:"#fff"},
     {n:"02",icon:"bolt",title:"Серия 14 дней",text:"Эксклюзивный дроп право(спорт)",bg:"#8D27EE",fg:"#fff"},
@@ -348,7 +343,7 @@ function LightHome({setPage,challenges=CHALLENGES,news=INIT_NEWS,signedIn=false,
             <button onClick={participate} style={{border:0,borderRadius:28,background:"#8D27EE",color:"#fff",fontSize:16,fontWeight:800,padding:"15px 27px",cursor:"pointer"}}>Начать участвовать&nbsp;&nbsp;→</button>
           </div>
           <div className="light-hero-image" style={{position:"relative",height:530}}>
-            <img src={MVP_HERO} alt="Пловец в открытой воде" onError={e=>{if(e.currentTarget.src!==LIGHT_SWIM)e.currentTarget.src=LIGHT_SWIM;}} style={{width:"100%",height:"100%",objectFit:"cover",objectPosition:"center 48%",borderRadius:"48% 13% 12% 13% / 22% 15% 15% 15%",display:"block",background:"#DCECF2"}}/>
+            <MediaImage slot="banner:hero" fallback={MVP_HERO} alt="Спортивная фотография" style={{width:"100%",height:"100%",objectFit:"cover",objectPosition:"center 48%",borderRadius:"48% 13% 12% 13% / 22% 15% 15% 15%",display:"block",background:"#DCECF2"}}/>
           </div>
         </section>
 
@@ -362,7 +357,7 @@ function LightHome({setPage,challenges=CHALLENGES,news=INIT_NEWS,signedIn=false,
           <div className="platform-block-grid" style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:18,alignItems:"start"}}>
             {PLATFORM_BLOCKS.map(block=><article key={block.id} id={`block-${block.id}`} className="platform-block-card" style={{position:"relative",overflow:"hidden",border:"1px solid #E7E0EC",borderRadius:30,background:"#fff",boxShadow:"0 14px 38px rgba(50,25,80,.06)",scrollMarginTop:190}}>
               <div className="platform-block-hero" style={{position:"relative",minHeight:190,padding:"26px 28px",background:`linear-gradient(105deg,${block.soft} 0%,${block.soft}F2 52%,rgba(255,255,255,.12) 100%)`,overflow:"hidden"}}>
-                <img src={block.image} alt="" onError={e=>{e.currentTarget.style.display="none";}} style={{position:"absolute",right:0,top:0,width:"48%",height:"100%",objectFit:"cover",objectPosition:"center",opacity:.94,filter:"saturate(.92) contrast(.98)",maskImage:"linear-gradient(90deg,transparent 0%,#000 30%)",WebkitMaskImage:"linear-gradient(90deg,transparent 0%,#000 30%)"}}/>
+                <MediaImage slot={"banner:"+block.id} fallback={block.image} alt="" style={{position:"absolute",right:0,top:0,width:"48%",height:"100%",objectFit:"cover",objectPosition:"center",opacity:.94,filter:"saturate(.92) contrast(.98)",maskImage:"linear-gradient(90deg,transparent 0%,#000 30%)",WebkitMaskImage:"linear-gradient(90deg,transparent 0%,#000 30%)"}}/>
                 <div style={{position:"relative",zIndex:2,maxWidth:"64%"}}>
                   <div style={{fontSize:10,fontWeight:900,letterSpacing:"1.4px",color:block.accent,marginBottom:7}}>{block.eyebrow}</div>
                   <h3 style={{fontSize:31,lineHeight:1.02,letterSpacing:"-1.4px",margin:"0 0 10px",fontWeight:800}}>{block.title}</h3>
@@ -454,7 +449,7 @@ function LightHome({setPage,challenges=CHALLENGES,news=INIT_NEWS,signedIn=false,
             {homeNews.map((n,i)=>{
               if(n.mode==="split") return <article className="home-news-split" key={i} onClick={()=>setPage("news")} style={{height:350,borderRadius:28,overflow:"hidden",display:"grid",gridTemplateColumns:"1.03fr .97fr",background:"#10052F",color:"#fff",cursor:"pointer"}}>
                 <div style={{padding:"32px",display:"flex",flexDirection:"column"}}><span style={{alignSelf:"flex-start",background:"#8D27EE",borderRadius:18,padding:"7px 12px",fontSize:11,fontWeight:800}}>{n.type}</span><h3 style={{fontSize:31,lineHeight:1.05,letterSpacing:"-1.3px",margin:"30px 0 14px",fontWeight:800}}>{n.title}</h3><p style={{fontSize:13,lineHeight:1.55,color:"#BDB5CC",margin:0}}>{n.text}</p><b style={{fontSize:15,marginTop:"auto"}}>Читать историю →</b></div>
-                <img src={MVP_SURF} alt="Спортивная история" onError={e=>{e.currentTarget.src=MVP_HERO;}} style={{width:"100%",height:"100%",objectFit:"cover",objectPosition:"center 48%",background:"#DCECF2"}}/>
+                <MediaImage slot={"news:"+n.id} legacy={legacyPhoto(n)||media.resolve(n.sourceChallengeId?"challenge:"+n.sourceChallengeId:"", "", "")} fallback={media.resolve("banner:news","",MVP_SURF)} alt="Иллюстрация к новости" style={{width:"100%",height:"100%",objectFit:"cover",objectPosition:"center 48%",background:"#DCECF2"}}/>
               </article>;
               if(n.mode==="white") return <article key={i} style={{height:350,borderRadius:28,background:"#fff",border:"1px solid #DED8E3",padding:"30px",display:"flex",flexDirection:"column"}}>
                 <span style={{alignSelf:"flex-start",background:"#E9FF1F",borderRadius:18,padding:"7px 12px",fontSize:11,fontWeight:800}}>{n.type}</span><div style={{fontSize:12,color:"#81798B",marginTop:23}}>{n.date}</div><h3 style={{fontSize:25,lineHeight:1.08,letterSpacing:"-.9px",margin:"28px 0 0",fontWeight:800}}>{n.title}</h3><button type="button" onClick={()=>setPage("news")} style={{marginTop:"auto",width:48,height:48,borderRadius:"50%",border:0,background:"#10052F",color:"#fff",fontSize:24,cursor:"pointer"}}>↗</button>
@@ -812,6 +807,7 @@ function ProgressModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=fal
 }
 
 function SupportModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=false,news=INIT_NEWS,events=[]}){
+  const media=useMedia();
   const tabs=[["trainer","Тренер"],["sport-news","Новости спорта"],["announcements","Анонсы"]];
   const [questions,setQuestions]=useState(()=>readData(STORAGE_KEYS.trainerQuestions,[]));
   const [bookmarks,setBookmarks]=useState(()=>readData(STORAGE_KEYS.supportBookmarks,[]));
@@ -883,7 +879,7 @@ function SupportModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=fals
           </div>
           <div className="support-news-grid" style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:14}}>
             {visibleNews.map((n,i)=>{const id=String(n.id||i);const saved=bookmarks.includes(id);return <article key={id} style={{...card,overflow:"hidden"}}>
-              <div style={{height:145,background:i%2===0?"linear-gradient(135deg,#DDF4EC,#EDE1FA)":"linear-gradient(135deg,#FFF0DA,#E7EFFB)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:54}}>{n.emoji||"🏃"}</div>
+              <div style={{height:145,background:i%2===0?"linear-gradient(135deg,#DDF4EC,#EDE1FA)":"linear-gradient(135deg,#FFF0DA,#E7EFFB)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:54}}>{media.resolve("news:"+n.id,legacyPhoto(n)||media.resolve(n.sourceChallengeId?"challenge:"+n.sourceChallengeId:"","",""))?<MediaImage slot={"news:"+n.id} legacy={legacyPhoto(n)||media.resolve(n.sourceChallengeId?"challenge:"+n.sourceChallengeId:"","","")} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:n.emoji||"🏃"}</div>
               <div style={{padding:"18px"}}><div style={{display:"flex",justifyContent:"space-between",gap:10}}><span style={{fontSize:10,fontWeight:900,color:"#159B66"}}>{(n.cat||"Новость").toUpperCase()}</span><button onClick={()=>toggleBookmark(id)} style={{border:0,background:"transparent",cursor:"pointer",color:saved?"#8D27EE":"#A49CAB",fontSize:18}}>{saved?"★":"☆"}</button></div><h3 style={{fontSize:19,lineHeight:1.15,margin:"9px 0 8px"}}>{n.title}</h3><p style={{fontSize:12,lineHeight:1.5,color:"#756E7E",margin:0}}>{n.text}</p><button onClick={()=>{setSelectedNews(n);track("news_view",id);}} style={{border:0,background:"transparent",padding:0,color:"#8D27EE",fontWeight:800,cursor:"pointer",marginTop:14}}>Читать ↗</button></div>
             </article>})}
           </div>
@@ -897,7 +893,7 @@ function SupportModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=fals
           <div className="announcement-list" style={{display:"grid",gap:12}}>
             {visibleEvents.map((e,i)=><article key={e.id||i} style={{...card,padding:"18px 20px",display:"grid",gridTemplateColumns:"74px 1fr auto",gap:18,alignItems:"center"}}>
               <div style={{width:62,height:62,borderRadius:18,background:"#EAF8F2",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}><b style={{fontSize:23,lineHeight:1}}>{e.date||"—"}</b><span style={{fontSize:10,color:"#159B66",fontWeight:800,marginTop:4}}>{e.day||""}</span></div>
-              <div><div style={{fontSize:10,fontWeight:900,color:"#159B66"}}>{(e.kind||"СОБЫТИЕ").toUpperCase()}</div><h3 style={{fontSize:18,margin:"5px 0 4px"}}>{e.title}</h3><div style={{fontSize:11,color:"#7B7484"}}>{e.place||"Онлайн"}</div></div>
+              <div><div style={{fontSize:10,fontWeight:900,color:"#159B66"}}>{(e.kind||"СОБЫТИЕ").toUpperCase()}</div><h3 style={{fontSize:18,margin:"5px 0 4px"}}>{e.title}</h3><div style={{fontSize:11,color:"#7B7484"}}>{e.place||"Онлайн"}</div><MediaImage slot={"event:"+e.id} legacy={legacyPhoto(e)} alt="" style={{width:"100%",maxWidth:220,maxHeight:110,objectFit:"cover",borderRadius:10,marginTop:8}}/></div>
               <button onClick={()=>{setSelectedEvent(e);track("event_view",String(e.id||i));}} type="button" style={{border:"1px solid #D8CDE2",background:"#fff",color:"#7C2BD0",borderRadius:14,padding:"9px 12px",fontWeight:800,cursor:"pointer"}}>Подробнее</button>
             </article>)}
           </div>
@@ -908,6 +904,7 @@ function SupportModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=fals
         <button className="modal-close" onClick={()=>setSelectedNews(null)}>×</button>
         <div style={{fontSize:10,fontWeight:900,letterSpacing:"1.2px",color:"#159B66"}}>{(selectedNews.cat||"НОВОСТЬ").toUpperCase()}</div>
         <h2 style={{fontSize:30,lineHeight:1.08}}>{selectedNews.title}</h2>
+        <MediaImage slot={"news:"+selectedNews.id} legacy={legacyPhoto(selectedNews)||media.resolve(selectedNews.sourceChallengeId?"challenge:"+selectedNews.sourceChallengeId:"","","")} alt="" style={{width:"100%",maxHeight:230,objectFit:"cover",borderRadius:14}}/>
         <div style={{fontSize:12,color:"#81798B"}}>{selectedNews.date||""}</div>
         <p style={{fontSize:14,lineHeight:1.65,color:"#5F5869",margin:0}}>{selectedNews.text||"Подробности публикации появятся здесь."}</p>
       </article></div>}
@@ -918,6 +915,7 @@ function SupportModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=fals
           <div style={{background:"#F8F4FB",borderRadius:14,padding:"13px"}}><b style={{fontSize:12}}>Когда</b><div style={{fontSize:12,color:"#756E7E",marginTop:4}}>{selectedEvent.date||"Дата уточняется"} {selectedEvent.day||""}</div></div>
           <div style={{background:"#F8F4FB",borderRadius:14,padding:"13px"}}><b style={{fontSize:12}}>Где</b><div style={{fontSize:12,color:"#756E7E",marginTop:4}}>{selectedEvent.place||"Онлайн"}</div></div>
         </div>
+        <MediaImage slot={"event:"+selectedEvent.id} legacy={legacyPhoto(selectedEvent)} alt="" style={{width:"100%",maxHeight:230,objectFit:"cover",borderRadius:14}}/>
         <p style={{fontSize:13.5,lineHeight:1.6,color:"#5F5869",margin:0}}>{selectedEvent.meta||"Подробная информация о событии появится здесь."}</p>
       </article></div>}
     </div>
@@ -953,7 +951,7 @@ function ParticipateModulePage({setPage,moduleId,signedIn=false,onLogin,isAdmin=
   });
   const EventCard=({e,accent="#8D27EE"})=><article style={{...card,padding:"18px 20px",display:"grid",gridTemplateColumns:"72px 1fr auto",gap:16,alignItems:"center"}}>
     <div style={{width:60,height:60,borderRadius:18,background:"#F4EEF9",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}><b style={{fontSize:22,lineHeight:1}}>{e.date||"—"}</b><span style={{fontSize:10,color:accent,fontWeight:900,marginTop:4}}>{e.day||""}</span></div>
-    <div><div style={{fontSize:10,fontWeight:900,color:accent,letterSpacing:".8px"}}>{String(e.kind||"СОБЫТИЕ").toUpperCase()}</div><h3 style={{fontSize:18,margin:"5px 0 4px"}}>{e.title}</h3><div style={{fontSize:11,color:"#7B7484"}}>{e.place||"Онлайн"}{e.meta?` · ${e.meta}`:""}</div></div>
+    <div><div style={{fontSize:10,fontWeight:900,color:accent,letterSpacing:".8px"}}>{String(e.kind||"СОБЫТИЕ").toUpperCase()}</div><h3 style={{fontSize:18,margin:"5px 0 4px"}}>{e.title}</h3><div style={{fontSize:11,color:"#7B7484"}}>{e.place||"Онлайн"}{e.meta?` · ${e.meta}`:""}</div><MediaImage slot={"event:"+e.id} legacy={legacyPhoto(e)} alt="" style={{width:"100%",maxWidth:220,maxHeight:110,objectFit:"cover",borderRadius:10,marginTop:8}}/></div>
     <button type="button" onClick={()=>register(e)} style={{border:isRegistered(e.id)?0:"1px solid #D9CCE5",background:isRegistered(e.id)?"#E9F8EF":"#fff",color:isRegistered(e.id)?"#08783F":"#7C2BD0",borderRadius:14,padding:"9px 12px",fontWeight:800,cursor:"pointer"}}>{isRegistered(e.id)?"✓ Записан":"Записаться"}</button>
   </article>;
   return(
@@ -1023,7 +1021,7 @@ function PlatformOverviewPage({setPage,blockId,signedIn=false,onLogin,isAdmin=fa
       <PravoHeader setPage={setPage} signedIn={signedIn} onLogin={onLogin} isAdmin={isAdmin} activeGroup={activeMap[blockId]||""}/>
       <main className="light-main platform-overview-main" style={{maxWidth:1280,margin:"0 auto",padding:"46px 42px 78px"}}>
         <section style={{position:"relative",overflow:"hidden",border:"1px solid #E7E0EC",borderRadius:30,background:`linear-gradient(110deg,${block.soft},#fff)`,padding:"38px",minHeight:245,boxShadow:"0 12px 34px rgba(50,25,80,.05)"}}>
-          <img src={block.image} alt="" style={{position:"absolute",right:0,top:0,width:"43%",height:"100%",objectFit:"cover",opacity:.9,maskImage:"linear-gradient(90deg,transparent,#000 32%)",WebkitMaskImage:"linear-gradient(90deg,transparent,#000 32%)"}}/>
+          <MediaImage slot={"banner:"+block.id} fallback={block.image} alt="" style={{position:"absolute",right:0,top:0,width:"43%",height:"100%",objectFit:"cover",opacity:.9,maskImage:"linear-gradient(90deg,transparent,#000 32%)",WebkitMaskImage:"linear-gradient(90deg,transparent,#000 32%)"}}/>
           <div style={{position:"relative",zIndex:2,maxWidth:660}}>
             <div style={{fontSize:11,fontWeight:900,letterSpacing:"1.5px",color:block.accent,marginBottom:10}}>{block.eyebrow}</div>
             <h1 className="light-page-title" style={{margin:"0 0 12px",fontWeight:800}}>{block.title}</h1>
@@ -1167,6 +1165,7 @@ function LightChallengesPage({setPage,challenges=CHALLENGES,signedIn=false,onLog
 
 
 function LightNewsPage({setPage,news=INIT_NEWS,signedIn=false,onLogin,isAdmin=false}){
+  const media=useMedia();
   const visibleNews=news.filter(n=>!n.archived);
   return(
     <div style={{minHeight:"100vh",background:lightPageBg,color:"#10052F",fontFamily:"'Open Sans',Arial,sans-serif"}}>
@@ -1179,11 +1178,10 @@ function LightNewsPage({setPage,news=INIT_NEWS,signedIn=false,onLogin,isAdmin=fa
         </div>
         <div className="news-page-grid" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:16}}>
           {visibleNews.map((n,i)=>{
-            const hasImage=n.attachmentData&&String(n.attachmentType||"").startsWith("image/");
-            const visual=hasImage?n.attachmentData:(i===0?MVP_SPLASH:i===2?MVP_SURF:i===3?MVP_ICE:i===5?MVP_SPLASH:null);
+            const visual=media.resolve("news:"+n.id,legacyPhoto(n)||media.resolve(n.sourceChallengeId?"challenge:"+n.sourceChallengeId:"","",""),i===0?MVP_SPLASH:i===2?MVP_SURF:i===3?MVP_ICE:i===5?MVP_SPLASH:"");
             const mode=i%3;
             if(visual) return <article key={n.id||i} style={{minHeight:330,borderRadius:28,overflow:"hidden",display:"grid",gridTemplateRows:"185px 1fr",background:"#fff",border:"1px solid #E4DDE9"}}>
-              <img src={visual} alt="" style={{width:"100%",height:"100%",objectFit:"cover",background:"#DCECF2"}}/>
+              <MediaImage slot={"news:"+n.id} legacy={legacyPhoto(n)||media.resolve(n.sourceChallengeId?"challenge:"+n.sourceChallengeId:"","","")} fallback={i===0?MVP_SPLASH:i===2?MVP_SURF:i===3?MVP_ICE:i===5?MVP_SPLASH:""} alt="" style={{width:"100%",height:"100%",objectFit:"cover",background:"#DCECF2"}}/>
               <div style={{padding:"22px 24px 24px"}}><span style={{display:"inline-block",background:"#F5EDFC",color:"#8D27EE",borderRadius:18,padding:"6px 10px",fontSize:10,fontWeight:800}}>{n.cat||"Новость"}</span><div style={{fontSize:11,color:"#81798B",marginTop:13}}>{n.date}</div><h3 style={{fontSize:22,lineHeight:1.08,margin:"10px 0 7px",fontWeight:800}}>{n.title}</h3><p style={{fontSize:13,lineHeight:1.48,color:"#746D7E",margin:0}}>{n.text}</p>{n.imageName&&<div style={{fontSize:11,color:"#8D27EE",marginTop:10}}>📎 {n.imageName}</div>}</div>
             </article>;
             if(mode===1) return <article key={n.id||i} style={{minHeight:330,borderRadius:28,background:"#fff",border:"1px solid #DED8E3",padding:"28px",display:"flex",flexDirection:"column"}}>
@@ -1274,6 +1272,13 @@ function LightCabinet({setPage,challenges=CHALLENGES,events=[],results=[],regist
 
 
 function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=[],joinedChallenges=[],onAddChallenge,onAddEvent,onAddNews,onUpdateChallenge,onUpdateEvent,onUpdateNews}){
+  const media=useMedia();
+  const [newPhoto,setNewPhoto]=useState(null);
+  const [uploadError,setUploadError]=useState("");
+  const [uploading,setUploading]=useState(false);
+  const uploadLock=useRef(false);
+  const uploadInput=useRef(null);
+  const newPreview=usePreview(newPhoto);
   const [requestFilter,setRequestFilter]=useState("all");
   const [requestStatus,setRequestStatus]=useState(()=>readData(STORAGE_KEYS.adminInbox,{}));
   const updateRequestStatus=(key,status)=>{
@@ -1378,24 +1383,28 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
   const [form,setForm]=useState({title:"",desc:"",date:"",startDate:"",endDate:"",place:"",kind:"Челлендж",emoji:"🏃",text:"",publishNews:true,fileName:"",fileType:"",fileData:""});
   const change=(k,v)=>setForm(p=>({...p,[k]:v}));
   const handleFile=e=>{
-    const file=e.target.files?.[0];
-    if(!file){setForm(p=>({...p,fileName:"",fileType:"",fileData:""}));return;}
-    if(file.size>2*1024*1024){alert("Выберите файл до 2 МБ.");e.target.value="";return;}
-    if(file.type.startsWith("image/")){
-      const reader=new FileReader();
-      reader.onload=()=>setForm(p=>({...p,fileName:file.name,fileType:file.type,fileData:String(reader.result||"")}));
-      reader.readAsDataURL(file);
-    }else{
+    const file=e.target.files?.[0];setUploadError("");setNewPhoto(null);
+    change("fileName","");change("fileType","");change("fileData","");
+    if(!file)return;
+    try{if(file.type.startsWith("image/")){validatePhoto(file);setNewPhoto(file);}else if(file.size>2*1024*1024)throw new Error("Выберите файл до 2 МБ.");
       setForm(p=>({...p,fileName:file.name,fileType:file.type||"application/octet-stream",fileData:""}));
-    }
+    }catch(err){setUploadError(err.message);e.target.value="";}
   };
-  const submit=e=>{
+  const submit=async e=>{
     e.preventDefault();
-    if(!form.title.trim())return;
-    if(tab==="challenge")onAddChallenge(form);
-    if(tab==="event")onAddEvent(form);
-    if(tab==="news")onAddNews(form);
-    setForm({title:"",desc:"",date:"",startDate:"",endDate:"",place:"",kind:"Челлендж",emoji:"🏃",text:"",publishNews:true,fileName:"",fileType:"",fileData:""});
+    if(!form.title.trim()||uploadLock.current)return;
+    uploadLock.current=true;setUploading(true);setUploadError("");
+    try{
+      const contentId=tab==="news"?String(Date.now()):((tab==="challenge"?"c":"e")+Date.now());
+      if(newPhoto)await media.save(tab+":"+contentId,newPhoto);
+      const payload={...form,contentId,fileData:""};
+      if(tab==="challenge")onAddChallenge(payload);
+      if(tab==="event")onAddEvent(payload);
+      if(tab==="news")onAddNews(payload);
+      setForm({title:"",desc:"",date:"",startDate:"",endDate:"",place:"",kind:"Челлендж",emoji:"🏃",text:"",publishNews:true,fileName:"",fileType:"",fileData:""});
+      setNewPhoto(null);if(uploadInput.current)uploadInput.current.value="";
+    }catch(err){setUploadError(err.message||"Не удалось сохранить фото. Публикация не создана.");}
+    finally{uploadLock.current=false;setUploading(false);}
   };
 
   // MVP demo until central event tracking / backend analytics is connected.
@@ -1429,7 +1438,7 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
         </div>
 
         <div className="admin-section-tabs" style={{display:"flex",gap:8,marginBottom:22}}>
-          {[["content","Контент"],["requests","Заявки"],["records","Участники и записи"],["manage","Управление"],["analytics","Аналитика"]].map(([id,label])=><button key={id} type="button" onClick={()=>setSection(id)} style={{border:section===id?0:"1px solid #E2D7EC",background:section===id?"#10052F":"#fff",color:section===id?"#fff":"#10052F",borderRadius:24,padding:"11px 18px",fontWeight:800,cursor:"pointer"}}>{label}</button>)}
+          {[["content","Контент"],["requests","Заявки"],["records","Участники и записи"],["manage","Управление"],["media","Медиатека"],["analytics","Аналитика"]].map(([id,label])=><button key={id} type="button" onClick={()=>setSection(id)} disabled={uploading} style={{border:section===id?0:"1px solid #E2D7EC",background:section===id?"#10052F":"#fff",color:section===id?"#fff":"#10052F",borderRadius:24,padding:"11px 18px",fontWeight:800,cursor:"pointer"}}>{label}</button>)}
         </div>
 
         {section==="content"?<>
@@ -1438,7 +1447,7 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
           </div>
           <div className="admin-grid">
             <form className="admin-form" onSubmit={submit}>
-              <div className="admin-tabs">{[["challenge","Челлендж"],["event","Событие"],["news","Новость / анонс"]].map(([id,l])=><button type="button" key={id} onClick={()=>setTab(id)} className={tab===id?"active":""}>{l}</button>)}</div>
+              <div className="admin-tabs">{[["challenge","Челлендж"],["event","Событие"],["news","Новость / анонс"]].map(([id,l])=><button type="button" key={id} onClick={()=>setTab(id)} disabled={uploading} className={tab===id?"active":""}>{l}</button>)}</div>
               <h2>{tab==="challenge"?"Запустить новый челлендж":tab==="event"?"Добавить событие":"Опубликовать новость"}</h2>
               <label>Название<input value={form.title} onChange={e=>change("title",e.target.value)} required/></label>
               {tab!=="news"&&<><label>Описание<textarea value={form.desc} onChange={e=>change("desc",e.target.value)}/></label>{tab==="challenge"
@@ -1447,11 +1456,13 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
               {tab==="news"&&<label>Текст<textarea value={form.text} onChange={e=>change("text",e.target.value)}/></label>}
               {tab==="challenge"&&<label style={{display:"flex",flexDirection:"row",alignItems:"center",gap:9,fontSize:12,fontWeight:700}}><input type="checkbox" checked={!!form.publishNews} onChange={e=>change("publishNews",e.target.checked)} style={{width:16,height:16}}/> Опубликовать анонс в новостях</label>}
               <label>Фото / файл
-                <input type="file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip" onChange={handleFile}/>
+                <input ref={uploadInput} type="file" accept="image/jpeg,image/png,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip" onChange={handleFile} disabled={uploading}/>
+                <span className="muted" style={{fontSize:11}}>Фото JPG, PNG, WebP до 2 МБ. Для остальных файлов в демо сохраняется только название.</span>
                 {form.fileName&&<span style={{fontSize:11,color:"#756f7e",fontWeight:600}}>Прикреплено: {form.fileName}</span>}
-                {form.fileData&&<img src={form.fileData} alt="Предпросмотр" style={{marginTop:6,width:"100%",maxHeight:180,objectFit:"cover",borderRadius:12,border:"1px solid #E7DDED"}}/>}
+                {newPreview&&<img src={newPreview} alt="Предпросмотр" style={{marginTop:6,width:"100%",maxHeight:180,objectFit:"cover",borderRadius:12,border:"1px solid #E7DDED"}}/>}
               </label>
-              <button className="primary-btn" type="submit">{tab==="news"?"Опубликовать":"Сохранить и запустить"}</button>
+              {uploadError&&<span role="alert" style={{fontSize:12,color:"#B52F2F"}}>{uploadError}</span>}
+              <button className="primary-btn" type="submit" disabled={uploading||(!!newPhoto&&!media.ready)}>{uploading?"Сохранение…":tab==="news"?"Опубликовать":"Сохранить и запустить"}</button>
             </form>
             <aside className="admin-list"><h2>Последние изменения</h2>{[...news.slice(0,3).map(x=>({e:x.emoji||"📢",t:x.title,s:"Публикация"})),...challenges.slice(0,3).map(x=>({e:x.emoji,t:x.title,s:x.statusLabel}))].slice(0,6).map((x,i)=><div key={i} className="admin-list-row"><span>{x.e}</span><div><b>{x.t}</b><small>{x.s}</small></div></div>)}</aside>
           </div>
@@ -1468,6 +1479,14 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
           <div className="manage-toolbar" style={{marginBottom:16}}><div><h2 style={{fontSize:28,margin:"0 0 5px"}}>Участники и записи</h2><p className="muted" style={{fontSize:12,margin:0}}>Регистрации, вступления и результаты — без ручной обработки.</p></div></div>
           <div className="admin-stats">{[{v:joinedChallenges.length,l:"участий в челленджах"},{v:registeredEvents.length,l:"регистраций на события"},{v:joinedTeams.length,l:"вступлений в команды"},{v:results.length,l:"результатов"}].map((s,i)=><div key={i} className="stat-card"><strong>{s.v}</strong><span>{s.l}</span></div>)}</div>
           <div style={{display:"grid",gap:9}}>{participantRecords.map(item=><section key={item.id} className="admin-form" style={{display:"grid",gridTemplateColumns:"120px 1fr auto",gap:14,alignItems:"center",padding:"15px 18px"}}><span style={{fontSize:10,fontWeight:900,color:"#6D2BC1"}}>{item.kind.toUpperCase()}</span><div><b style={{fontSize:13}}>{item.title}</b>{item.meta&&<div style={{fontSize:10.5,color:"#81798B",marginTop:3}}>{item.meta}</div>}</div><span style={{fontSize:10.5,fontWeight:800,color:"#159B66",background:"#EAF8F1",borderRadius:999,padding:"6px 9px"}}>{item.status}</span></section>)}</div>
+        </>:section==="media"?<>
+          <div className="manage-toolbar" style={{marginBottom:16}}><h2 style={{fontSize:28,margin:"0 0 6px"}}>Медиатека</h2><p className="muted">Управляйте фотографиями главной и обложками опубликованных материалов. Изменения фото сохраняются отдельно от текста.</p><p style={{fontSize:12,color:"#756D7E"}}>{media.remote?"Подключено корпоративное API фотографий.":"Демо: фото хранятся в этом браузере. До production потребуется подключить корпоративное хранилище; не загружайте реальные фото сотрудников сюда."}</p></div>
+          <div className="admin-media-grid" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,250px),1fr))",gap:14}}>
+            <MediaEditor slot="banner:hero" fallback={MVP_HERO} label="Главный баннер" description="Первый экран право(спорт)"/>
+            {PLATFORM_BLOCKS.map(block=><MediaEditor key={block.id} slot={"banner:"+block.id} fallback={block.image} label={block.title} description="Главная и страница направления"/>)}
+            <MediaEditor slot="banner:news" fallback={MVP_SURF} label="Новости движения" description="Фото по умолчанию для первой новости, если у неё нет своей обложки."/>
+          </div>
+          <div className="admin-form" style={{marginTop:20}}><h3 style={{margin:0}}>Обложки публикаций</h3><p className="muted">Откройте нужный материал в разделе «Управление», чтобы заменить или вернуть стандартную фотографию.</p><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{[["challenge","Челленджи"],["event","События"],["news","Новости"]].map(([id,label])=><button type="button" className="mini-btn" key={id} onClick={()=>{setManageKind(id);setSection("manage");}}>{label} ↗</button>)}</div></div>
         </>:section==="manage"?<>
           <div className="manage-toolbar" style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:16,marginBottom:18}}>
             <div>
@@ -1642,6 +1661,7 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
             </label>
           </div>
 
+          <MediaEditor key={"challenge:"+managedChallenge.id} slot={"challenge:"+managedChallenge.id} legacy={legacyPhoto(managedChallenge)} fallback={managedChallenge.type==="steps"?MVP_SURF:managedChallenge.type==="bike"?LIGHT_CYCLE:MVP_SPLASH} label="Фото челленджа"/>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,margin:"20px 0"}}>
             <div style={{background:"#F7F1FC",borderRadius:16,padding:"16px"}}>
               <div style={{fontSize:10,fontWeight:800,color:"#8D27EE",letterSpacing:"1px",marginBottom:8}}>УЧАСТНИКИ</div>
@@ -1676,6 +1696,7 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
             <label>Формат / тип<input value={manageEventDraft.kind} onChange={e=>setManageEventDraft(p=>({...p,kind:e.target.value}))}/></label>
             <label style={{gridColumn:"1/-1"}}>Место / ссылка<input value={manageEventDraft.place} onChange={e=>setManageEventDraft(p=>({...p,place:e.target.value}))}/></label>
           </div>
+          <MediaEditor key={"event:"+managedEvent.id} slot={"event:"+managedEvent.id} legacy={legacyPhoto(managedEvent)} label="Фото события"/>
           <div style={{background:"#F7F1FC",borderRadius:16,padding:"16px",margin:"18px 0"}}>
             <div style={{fontSize:10,fontWeight:800,color:"#8D27EE",letterSpacing:"1px",marginBottom:8}}>РЕГИСТРАЦИИ</div>
             <div style={{fontSize:24,fontWeight:800}}>{registeredEvents.includes(managedEvent.id)?1:0}</div>
@@ -1709,6 +1730,7 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
             <div/>
             <label style={{gridColumn:"1/-1"}}>Текст<textarea value={manageNewsDraft.text} onChange={e=>setManageNewsDraft(p=>({...p,text:e.target.value}))}/></label>
           </div>
+          <MediaEditor key={"news:"+managedNews.id} slot={"news:"+managedNews.id} legacy={legacyPhoto(managedNews)||media.resolve(managedNews.sourceChallengeId?"challenge:"+managedNews.sourceChallengeId:"","","")} label="Фото публикации"/>
           <div style={{background:"#F7F1FC",borderRadius:16,padding:"14px",margin:"18px 0",fontSize:11,lineHeight:1.45,color:"#756D7E"}}>
             Статус: <b style={{color:manageNewsDraft.archived?"#81798B":"#159B66"}}>{manageNewsDraft.archived?"снято с публикации":"опубликовано"}</b>. Снятая публикация остаётся в админке, но исчезает из раздела новостей сотрудников.
           </div>
@@ -1723,7 +1745,8 @@ function AdminPanel({setPage,challenges,events,news,results=[],registeredEvents=
 }
 
 
-export default function App(){
+export default function App(){return <MediaProvider><SportApp/></MediaProvider>;}
+function SportApp(){
   const [page,setPage]=useState(()=>hashToPage(window.location.hash));
 
   useEffect(()=>{
@@ -1782,10 +1805,10 @@ export default function App(){
   const addResult=result=>{setResults(p=>[...p,result]);setJoinedChallenges(p=>p.includes(result.challengeId)?p:[...p,result.challengeId]);trackEvent("result_submit",result.challengeId,{value:result.value});notify("Результат сохранён, прогресс обновлён");};
   const toggleEvent=id=>setRegisteredEvents(p=>{const joined=!p.includes(id);trackEvent(joined?"event_signup":"event_unregister",id,{source:"user_action"});return joined?[...p,id]:p.filter(x=>x!==id);});
   const adminAddChallenge=form=>{
-    const id=`c${Date.now()}`;
+    const id=form.contentId||`c${Date.now()}`;
     const challenge={id,emoji:form.emoji||"🏃",title:form.title,desc:form.desc||"Новый корпоративный челлендж",participants:0,status:"active",statusLabel:"Активный",color:BP,daysLeft:30,startDate:form.startDate||"",endDate:form.endDate||"",type:"steps",attachmentName:form.fileName||"",attachmentType:form.fileType||"",attachmentData:form.fileData||"",bg:"linear-gradient(135deg,#EDE1FB,#D9E8FB)"};
     setAppChallenges(p=>[challenge,...p]);
-    if(form.publishNews!==false)setNews(p=>[{id:`news-${id}`,title:`Новый челлендж: ${form.title}`,cat:"Анонс",date:new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}),text:form.desc||"Новый корпоративный челлендж уже открыт для участия.",emoji:form.emoji||"🏃",archived:false,bg:"linear-gradient(160deg,#F3EEFA,#E9F6EF)"},...p]);
+    if(form.publishNews!==false)setNews(p=>[{id:`news-${id}`,sourceChallengeId:id,title:`Новый челлендж: ${form.title}`,cat:"Анонс",date:new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}),text:form.desc||"Новый корпоративный челлендж уже открыт для участия.",emoji:form.emoji||"🏃",archived:false,bg:"linear-gradient(160deg,#F3EEFA,#E9F6EF)"},...p]);
     notify(form.publishNews!==false?"Челлендж запущен и анонс опубликован":"Челлендж запущен");
   };
   const adminUpdateChallenge=(id,patch)=>{
@@ -1793,13 +1816,13 @@ export default function App(){
     trackEvent("admin_challenge_update",id,{status:patch.status});
     notify("Изменения челленджа сохранены");
   };
-  const adminAddEvent=form=>{const d=form.date?new Date(`${form.date}T12:00:00`):new Date();setEvents(p=>[{id:`e${Date.now()}`,date:String(d.getDate()).padStart(2,"0"),day:d.toLocaleDateString("ru-RU",{weekday:"short"}).toUpperCase(),dateISO:form.date||"",title:form.title,place:form.place||"Онлайн",kind:form.kind||"Событие",archived:false,attachmentName:form.fileName||"",attachmentType:form.fileType||"",attachmentData:form.fileData||""},...p]);notify("Событие добавлено");};
+  const adminAddEvent=form=>{const d=form.date?new Date(`${form.date}T12:00:00`):new Date();setEvents(p=>[{id:form.contentId||`e${Date.now()}`,date:String(d.getDate()).padStart(2,"0"),day:d.toLocaleDateString("ru-RU",{weekday:"short"}).toUpperCase(),dateISO:form.date||"",title:form.title,place:form.place||"Онлайн",kind:form.kind||"Событие",archived:false,attachmentName:form.fileName||"",attachmentType:form.fileType||"",attachmentData:form.fileData||""},...p]);notify("Событие добавлено");};
   const adminUpdateEvent=(id,patch)=>{
     setEvents(p=>p.map(ev=>ev.id===id?{...ev,...patch}:ev));
     trackEvent("admin_event_update",id,{archived:!!patch.archived});
     notify(patch.archived?"Событие перемещено в архив":"Изменения события сохранены");
   };
-  const adminAddNews=form=>{setNews(p=>[{id:Date.now(),title:form.title,cat:"Анонс",date:new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}),text:form.text||"Новая публикация",emoji:form.emoji||"📢",archived:false,imageName:form.fileName||"",attachmentType:form.fileType||"",attachmentData:form.fileData||"",bg:"linear-gradient(160deg,#F3EEFA,#E9F6EF)"},...p]);notify("Публикация добавлена");};
+  const adminAddNews=form=>{setNews(p=>[{id:form.contentId||String(Date.now()),title:form.title,cat:"Анонс",date:new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}),text:form.text||"Новая публикация",emoji:form.emoji||"📢",archived:false,imageName:form.fileName||"",attachmentType:form.fileType||"",attachmentData:form.fileData||"",bg:"linear-gradient(160deg,#F3EEFA,#E9F6EF)"},...p]);notify("Публикация добавлена");};
   const adminUpdateNews=(id,patch)=>{
     setNews(p=>p.map(item=>item.id===id?{...item,...patch}:item));
     trackEvent("admin_news_update",String(id),{archived:!!patch.archived});
@@ -1835,7 +1858,7 @@ export default function App(){
         .platform-block-hero h3{font-size:28px!important}
         .company-progress-link:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(50,25,80,.08)!important}
         .section-title-link:hover h2{color:#5F17B8}
-        button:disabled{cursor:not-allowed}
+        button:disabled{cursor:not-allowed;opacity:.65}
         .hov-card{transition:transform .25s ease,box-shadow .25s ease;}
         .hov-card:hover{transform:translateY(-5px) scale(1.01);box-shadow:0 20px 40px rgba(0,0,0,0.4);}
         .hov-btn{transition:all .15s ease;}
